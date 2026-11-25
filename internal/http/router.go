@@ -44,6 +44,16 @@ func NewRouter(st *store.Store, log *slog.Logger, cfg config.Config) nethttp.Han
 	r.Get("/healthz", healthz)
 	r.Get("/readyz", h.readyz)
 
+	r.Route("/v1", func(r chi.Router) {
+		r.Group(func(r chi.Router) {
+			r.Use(requireTenant)
+
+			r.Post("/invoices", h.createInvoice)
+			r.Get("/invoices/{id}", h.getInvoice)
+			r.Post("/invoices/{id}/lines", h.addInvoiceLine)
+		})
+	})
+
 	return r
 }
 
