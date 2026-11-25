@@ -86,3 +86,16 @@ func (s *Store) RecordPaymentAttempt(ctx context.Context, tenantID uuid.UUID, in
 
 	return attempt, nil
 }
+
+// UpdatePaymentAttemptStatus applies a provider callback. It is scoped by
+// provider_ref only, because the callback carries no tenant: the provider's
+// reference is expected to be globally unique, which nothing in the schema
+// enforces yet.
+func (s *Store) UpdatePaymentAttemptStatus(ctx context.Context, providerRef, status string) (int64, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE payment_attempts SET status = $2 WHERE provider_ref = $1`, providerRef, status)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
