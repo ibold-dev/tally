@@ -53,6 +53,9 @@ func NewRouter(st *store.Store, log *slog.Logger, cfg config.Config) nethttp.Han
 			r.Post("/invoices/{id}/lines", h.addInvoiceLine)
 			r.Post("/payment-attempts", h.createPaymentAttempt)
 		})
+
+		// Outside the tenant group on purpose: see the doc comment above.
+		r.Post("/webhooks/provider", h.providerWebhook)
 	})
 
 	return r
