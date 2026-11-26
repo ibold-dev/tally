@@ -51,6 +51,7 @@ func NewRouter(st *store.Store, log *slog.Logger, cfg config.Config) nethttp.Han
 			r.Post("/invoices", h.createInvoice)
 			r.Get("/invoices/{id}", h.getInvoice)
 			r.Post("/invoices/{id}/lines", h.addInvoiceLine)
+			r.Post("/payment-attempts", h.createPaymentAttempt)
 		})
 	})
 

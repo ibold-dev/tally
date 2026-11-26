@@ -231,3 +231,72 @@ func (h *handlers) addInvoiceLine(w nethttp.ResponseWriter, r *nethttp.Request) 
 		TotalCents: total,
 	})
 }
+
+type paymentAttemptRequest struct {
+	InvoiceID   string `json:"invoice_id"`
+	Provider    string `json:"provider"`
+	ProviderRef string `json:"provider_ref"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// createPaymentAttempt handles POST /v1/payment-attempts.
+//
+// The Idempotency-Key header is required and stored on the attempt. This is
+// where the write path stops being finished: a retry with the same key hits the
+// unique index and turns into a 500 instead of a replay of the first response.
+func (h *handlers) createPaymentAttempt(w nethttp.ResponseWriter, r *nethttp.Request) {
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" {
+		writeErr(w, nethttp.StatusBadRequest, "idempotency_key_required", "Idempotency-Key header is required")
+		return
+	}
+
+	var req paymentAttemptRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeErr(w, nethttp.StatusBadRequest, "invalid_body", err.Error())
+		return
+	}
+
+	invoiceID, err := uuid.Parse(strings.TrimSpace(req.InvoiceID))
+	if err != nil {
+		writeErr(w, nethttp.StatusBadRequest, "invalid_invoice_id", "invoice_id must be a uuid")
+		return
+	}
+	provider := strings.TrimSpace(req.Provider)
+	if provider == "" {
+		writeErr(w, nethttp.StatusBadRequest, "invalid_provider", "provider is required")
+		return
+	}
+	if req.AmountCents <= 0 {
+		writeErr(w, nethttp.StatusBadRequest, "invalid_amount", "amount_cents must be greater than zero")
+		return
+	}
+
+	attempt, err := h.store.RecordPaymentAttempt(r.Context(), tenantID(r.Context()), store.NewPaymentAttempt{
+		InvoiceID:      invoiceID,
+		Provider:       provider,
+		ProviderRef:    strings.TrimSpace(req.ProviderRef),
+		IdempotencyKey: key,
+		AmountCents:    req.AmountCents,
+		Status:         "pending",
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, nethttp.StatusNotFound, "not_found", "resource not found")
+			return
+		}
+		// TODO: replay the original response instead of failing.
+		h.log.Error("record payment attempt", "err", err, "idempotency_key", key)
+		writeErr(w, nethttp.StatusInternalServerError, "payment_attempt_failed", "could not record payment attempt")
+		return
+	}
+
+	writeJSON(w, nethttp.StatusCreated, map[string]any{
+		"id":              attempt.ID.String(),
+		"invoice_id":      attempt.InvoiceID.String(),
+		"status":          attempt.Status,
+		"amount_cents":    attempt.AmountCents,
+		"attempted_at":    attempt.AttemptedAt,
+		"idempotency_key": attempt.IdempotencyKey,
+	})
+}
