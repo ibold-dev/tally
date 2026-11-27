@@ -1,0 +1,52 @@
+name: tally
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tally
+      POSTGRES_PASSWORD: tally
+      POSTGRES_DB: tally
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tally -d tally"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The api runs on the host, not in compose: it needs to reach the same
+  # Postgres and Redis this file starts, and keeping it out of the container
+  # makes `make api` a normal Go process with a debugger attached.
+  #
+  # api:
+  #   build: .
+  #   environment:
+  #     DATABASE_URL: postgres://tally:tally@postgres:5432/tally?sslmode=disable
+  #     REDIS_URL: redis://redis:6379/0
+  #     WEBHOOK_SECRET: local-development-secret
+  #   ports:
+  #     - "8080:8080"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
