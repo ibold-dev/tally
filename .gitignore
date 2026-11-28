@@ -6,5 +6,8 @@
 .env
 *.log
 
+# Editor
+.idea/
+
 # Rehearsal databases and dumps, rebuilt by `make scratch`
 scratch/
