@@ -1,10 +1,14 @@
 -- tools/seed.sql
 --
--- Development dataset for Tally. Requires the migrations to be applied first
--- (it writes invoices.total_cents, which 0002 adds):
+-- Development dataset for Tally. Requires 0001 only:
 --
---   make migrate
---   make seed
+--   psql "$DATABASE_URL" -f migrations/0001_init.sql
+--   psql "$DATABASE_URL" -f tools/seed.sql
+--
+-- It deliberately does not write invoices.total_cents. That column arrives with
+-- 0002 and the migration's own backfill owns it, so this dataset has the same
+-- shape production has before the migration runs: 2M invoices with their lines
+-- and no denormalised total.
 --
 -- Volume: 50 tenants, 200k customers, 200k subscriptions, 2M invoices and 8M
 -- invoice lines spread over 18 months. On a 2 vCPU box this takes a while and a
@@ -118,7 +122,7 @@ END $$;
 
 -- ---------------------------------------------------------------------------
 -- Invoices: 18 months of history, mostly paid, a long tail of everything else.
--- total_cents stays 0 here and is filled in by the backfill block below.
+-- No total_cents: 0002 adds the column, and its backfill is what fills it.
 -- ---------------------------------------------------------------------------
 
 DO $$
@@ -188,32 +192,10 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- Backfill total_cents, in the same shape as 0002: derive the invoice total
--- from its lines, 100k invoices at a time.
+-- No total_cents backfill here on purpose. 0002 adds the column and defines
+-- what the total means; a seed that pre-fills it would hide the migration's
+-- own work and leave the rehearsal database in a state production never has.
 -- ---------------------------------------------------------------------------
-
-DO $$
-DECLARE
-    v_total bigint := current_setting('seed.invoices')::bigint;
-    v_batch bigint := current_setting('seed.batch_size')::bigint;
-    v_lo    bigint := 1;
-    v_hi    bigint;
-BEGIN
-    WHILE v_lo <= v_total LOOP
-        v_hi := least(v_lo + v_batch - 1, v_total);
-
-        UPDATE invoices i
-        SET total_cents = COALESCE((
-            SELECT sum(l.amount_cents) FROM invoice_lines l WHERE l.invoice_id = i.id
-        ), 0)
-        WHERE i.id IN (
-            SELECT md5('invoice:' || n)::uuid FROM generate_series(v_lo, v_hi) AS n
-        );
-
-        RAISE NOTICE 'totals %..%', v_lo, v_hi;
-        v_lo := v_hi + 1;
-    END LOOP;
-END $$;
 
 ANALYZE tenants, plans, customers, subscriptions, invoices, invoice_lines,
         payment_attempts, ledger_entries;
@@ -223,5 +205,4 @@ SELECT
     (SELECT count(*) FROM customers)       AS customers,
     (SELECT count(*) FROM subscriptions)   AS subscriptions,
     (SELECT count(*) FROM invoices)        AS invoices,
-    (SELECT count(*) FROM invoice_lines)   AS invoice_lines,
-    (SELECT sum(total_cents) FROM invoices) AS invoice_cents;
+    (SELECT count(*) FROM invoice_lines)   AS invoice_lines;
