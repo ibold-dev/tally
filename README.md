@@ -40,7 +40,7 @@ Requires Go 1.24+, Docker, and `psql` if you want to seed.
 ```sh
 make up        # postgres:17 and redis:7-alpine
 make migrate   # applies migrations/*.sql in order
-make seed      # optional: 2M invoices / 8M lines, slow
+make seed      # optional: 500k invoices / 2M lines, a few minutes
 make api       # listens on :8080
 ```
 

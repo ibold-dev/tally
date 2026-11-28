@@ -7,20 +7,21 @@
 --
 -- It deliberately does not write invoices.total_cents. That column arrives with
 -- 0002 and the migration's own backfill owns it, so this dataset has the same
--- shape production has before the migration runs: 2M invoices with their lines
--- and no denormalised total.
+-- shape production has before the migration runs: invoices with their lines and
+-- no denormalised total.
 --
--- Volume: 50 tenants, 200k customers, 200k subscriptions, 2M invoices and 8M
--- invoice lines spread over 18 months. On a 2 vCPU box this takes a while and a
--- few GB; it is meant to have the same shape as production, not to be quick.
+-- Volume: 50 tenants, 100k customers, 100k subscriptions, 500k invoices and 2M
+-- invoice lines spread over 18 months. That is a quarter of production: enough
+-- for the foreign key scan and the index build to hold a lock long enough to
+-- measure, small enough to build and dump on a laptop in a few minutes.
 --
 -- Everything is deterministic: ids are derived with md5, and setseed makes the
 -- status/timestamp spread reproducible. Run it against an empty database; a
 -- second run will collide on the primary keys, which is the intended guard.
 
 \set tenant_count 50
-\set customer_count 200000
-\set invoice_count 2000000
+\set customer_count 100000
+\set invoice_count 500000
 \set lines_per_invoice 4
 \set batch_size 100000
 

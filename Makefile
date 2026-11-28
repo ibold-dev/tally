@@ -46,7 +46,7 @@ lint: ## Run go vet
 check: ## Static checks for the migrations
 	python3 tools/check_migrations.py $(MIGRATIONS_DIR)
 
-seed: ## Load the development dataset (slow: 8M invoice lines)
+seed: ## Load the development dataset (2M invoice lines)
 	psql "$(DATABASE_URL)" -v ON_ERROR_STOP=1 -f tools/seed.sql
 
 images: ## Build the api image
