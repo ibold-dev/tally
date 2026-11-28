@@ -5,8 +5,15 @@ REDIS_URL      ?= redis://localhost:6379/0
 WEBHOOK_SECRET ?= local-development-secret
 MIGRATIONS_DIR ?= ./migrations
 
+# Rehearsal database: a restored copy of the 0001-seeded dataset, used to run a
+# migration against production-shaped data without touching the dev database.
+SCRATCH_DB     ?= tally_scratch
+SCRATCH_DUMP   ?= scratch/0001-seeded.dump
+SCRATCH_URL    ?= postgres://tally:tally@localhost:5432/$(SCRATCH_DB)?sslmode=disable
+ADMIN_URL      ?= postgres://tally:tally@localhost:5432/postgres?sslmode=disable
+
 .DEFAULT_GOAL := help
-.PHONY: help up down reset migrate api test lint check seed images
+.PHONY: help up down reset migrate api test lint check seed images scratch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -44,3 +51,19 @@ seed: ## Load the development dataset (slow: 8M invoice lines)
 
 images: ## Build the api image
 	docker build -t tally-api:dev .
+
+scratch: ## Rebuild the rehearsal database from the 0001 dump
+	@test -f "$(SCRATCH_DUMP)" || { \
+		echo "missing $(SCRATCH_DUMP)" >&2; \
+		echo "build it: apply migrations/0001_init.sql, run tools/seed.sql, then pg_dump -Fc" >&2; \
+		exit 1; \
+	}
+	psql "$(ADMIN_URL)" -v ON_ERROR_STOP=1 \
+		-c "DROP DATABASE IF EXISTS $(SCRATCH_DB) WITH (FORCE)" \
+		-c "CREATE DATABASE $(SCRATCH_DB)"
+	pg_restore --no-owner --no-privileges -d "$(SCRATCH_URL)" "$(SCRATCH_DUMP)"
+	psql "$(SCRATCH_URL)" -v ON_ERROR_STOP=1 -c " \
+		SELECT (SELECT count(*) FROM invoices)     AS invoices, \
+		       (SELECT count(*) FROM invoice_lines) AS invoice_lines, \
+		       pg_size_pretty(pg_total_relation_size('invoice_lines')) AS invoice_lines_size"
+	@echo "now: make migrate DATABASE_URL='$(SCRATCH_URL)'"
