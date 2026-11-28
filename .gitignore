@@ -1,0 +1,10 @@
+# Build output
+/tally-api
+/dist/
+
+# Local environment
+.env
+*.log
+
+# Rehearsal databases and dumps, rebuilt by `make scratch`
+scratch/
