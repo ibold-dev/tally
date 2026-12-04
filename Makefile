@@ -13,7 +13,7 @@ SCRATCH_URL    ?= postgres://tally:tally@localhost:5432/$(SCRATCH_DB)?sslmode=di
 ADMIN_URL      ?= postgres://tally:tally@localhost:5432/postgres?sslmode=disable
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset migrate api test lint check seed images scratch
+.PHONY: help up down reset traffic migrate api test lint check seed images scratch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -28,7 +28,12 @@ reset: ## Drop the local volumes and start from an empty database
 	docker compose down -v
 	docker compose up -d postgres redis
 
-migrate: ## Apply pending migrations
+traffic: ## Start the background checkout traffic container
+	docker compose up -d traffic
+
+# The gate runs before the runner, not only in CI: a file that would take a
+# table lock must never reach a database because someone typed `make migrate`.
+migrate: check ## Apply pending migrations
 	go run ./cmd/migrate up --dir $(MIGRATIONS_DIR) --database-url "$(DATABASE_URL)"
 
 api: ## Run the API on the host

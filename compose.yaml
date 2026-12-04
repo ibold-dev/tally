@@ -29,6 +29,34 @@ services:
       timeout: 3s
       retries: 10
 
+  # Stands in for checkout: one write every 200 ms against the invoice table.
+  # It targets tally_scratch because that is the database under rehearsal.
+  #
+  # `\timing on` makes every statement print its duration, so this container's
+  # log is the before-and-after evidence: a gap and "Time: 8412 ms" while the
+  # draft migration holds the table, a flat stream of "Time: 2.x ms" after the
+  # expand/contract rewrite. Nothing else in the stack can show that.
+  traffic:
+    image: postgres:17
+    profiles: ["rehearsal"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: tally
+      DATABASE_URL: postgres://tally:tally@postgres:5432/tally_scratch?sslmode=disable
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          psql "$$DATABASE_URL" -c '\timing on' -c \
+            "UPDATE invoices SET status = status
+             WHERE id = (SELECT id FROM invoices
+                         TABLESAMPLE SYSTEM (0.001) LIMIT 1)"
+          sleep 0.2
+        done
+    restart: unless-stopped
+
   # The api runs on the host, not in compose: it needs to reach the same
   # Postgres and Redis this file starts, and keeping it out of the container
   # makes `make api` a normal Go process with a debugger attached.
