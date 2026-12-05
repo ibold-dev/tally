@@ -93,3 +93,7 @@ cannot run under the current runner, idempotent replay is not implemented,
 there is no row-level security, and subscriptions are not routable yet. The
 [rfc](docs/rfc/0002-invoice-lines.md) and [deploy runbook](docs/runbooks/deploy.md)
 carry the details.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
