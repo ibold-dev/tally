@@ -52,7 +52,7 @@ services:
           psql "$$DATABASE_URL" -c '\timing on' -c \
             "UPDATE invoices SET status = status
              WHERE id = (SELECT id FROM invoices
-                         TABLESAMPLE SYSTEM (0.001) LIMIT 1)"
+                         TABLESAMPLE SYSTEM (1) LIMIT 1)"
           sleep 0.2
         done
     restart: unless-stopped
