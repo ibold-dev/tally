@@ -10,6 +10,7 @@ on:
       - 'go.sum'
       - 'migrations/**'
       - 'Dockerfile'
+      - 'tools/**'
 
 permissions:
   contents: read
@@ -43,3 +44,29 @@ jobs:
 
       - name: static checks
         run: python3 tools/check_migrations.py migrations
+
+        migrate-db:
+          name: migrate against postgres
+          runs-on: ubuntu-latest
+          services:
+            postgres:
+              image: postgres:17
+              env:
+                POSTGRES_USER: tally
+                POSTGRES_PASSWORD: tally
+                POSTGRES_DB: tally
+              options: >-
+                --health-cmd "pg_isready -U tally -d tally"
+                --health-interval 5s
+                --health-timeout 5s
+                --health-retries 10
+              ports:
+                - 5432:5432
+          steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-go@v5
+              with:
+                go-version-file: go.mod
+            - name: migrate
+              run: go run ./cmd/migrate up --dir ./migrations --database-url "postgres://tally:tally@localhost:5432/tally?sslmode=disable"
+
