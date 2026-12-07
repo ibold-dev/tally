@@ -2,7 +2,8 @@
 
 Measured on the rehearsal database during the take: 500,000 invoices,
 2,000,000 invoice lines. Target host: one Postgres, 2 vCPU, 4 GB, no replica.
-Deploy window: 15 minutes.
+Deploy window: 15 minutes. The wall times and the worst write come from the
+terminal and the traffic log; the lock modes come from `pg_locks`.
 
 ## Before
 
@@ -16,9 +17,9 @@ During the draft run:
 | Lock on `invoices` | `ACCESS EXCLUSIVE`, from the `ADD COLUMN`, held to commit |
 | Lock on both tables | `SHARE ROW EXCLUSIVE`, from the foreign key |
 | Lock on `invoice_lines` | `SHARE`, from the index |
-| Wall time | about 20 s (19.0–22.0 s across runs) |
-| Worst write in the traffic log | 17,930 ms |
-| Longest lock wait | 17.5 s |
+| Wall time | 94.3 s (`time make migrate`, with traffic running) |
+| Worst write in the traffic log | 92,107 ms (01:32.107) |
+| Longest lock wait | 92.1 s, the same blocked write |
 | `0003` | failed: `SQLSTATE 25001`, concurrent index inside a transaction |
 | After the failure | `schema_migrations` at `0001, 0002`, half-migrated |
 
@@ -33,9 +34,9 @@ During the draft run:
 
 | What | Result |
 |---|---|
-| Index build, not concurrent | 2,157 ms, `SHARE` |
-| Index build, concurrent | 1,596 ms, no write lock |
-| Backfill | 100 batches of 5,000; about 30 s; restarts resume |
+| Migration apply, final fresh restore | 17.5 s: `0002` 0.02 s, `0003` 13.1 s, `0004` 4.4 s |
+| `0003` index builds | both `CONCURRENTLY`, no write lock |
+| Backfill | 100 batches of 5,000; about 3.5 min; restarts resume |
 | Worst write in the traffic log | 932 ms |
 | `schema_migrations` | `0001`–`0004` |
 | Totals mismatched | 0 |

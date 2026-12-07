@@ -1,10 +1,10 @@
 measurement,before,after,unit,source
 baseline_write,0.254,0.254,ms,EXPLAIN ANALYZE
-draft_wall_time,22000,4380,ms,time make migrate
-worst_write,17930,932,ms,traffic log
-longest_lock_wait,17539,0,ms,pg_stat_activity sample
+draft_wall_time,94320,17476,ms,time make migrate
+worst_write,92107,932,ms,traffic log
+longest_lock_wait,92107,n/a,ms,pg_stat_activity sample
 fk_lock,SHARE ROW EXCLUSIVE,NOT VALID,n/a,pg_locks
-index_build,2157,1596,ms,psql timing
+index_build,SHARE,CONCURRENTLY,n/a,psql timing
 backfill,one transaction,100 batches,n/a,backfill output
 schema_versions,2,4,count,schema_migrations
 totals_mismatched,n/a,0,rows,invariant query
