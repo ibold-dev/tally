@@ -1,4 +1,3 @@
-
 -- tools/backfill_invoice_totals.sql
 --
 -- Batched, resumable backfill for invoices.total_cents.
@@ -41,4 +40,6 @@ BEGIN
         RAISE NOTICE 'batched % through %', n, last;
     END LOOP;
 END;
-$;CALL
+$$;
+
+CALL backfill_invoice_totals();

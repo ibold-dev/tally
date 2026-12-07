@@ -69,3 +69,4 @@ jobs:
           go-version-file: go.mod
       - name: migrate
         run: go run ./cmd/migrate up --dir ./migrations --database-url "postgres://tally:tally@localhost:5432/tally?sslmode=disable"
+
