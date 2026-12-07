@@ -89,3 +89,21 @@ func TestLoadRejectsEmptyDirectory(t *testing.T) {
 		t.Fatal("Load accepted an empty directory")
 	}
 }
+
+func TestWantsNoTransaction(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want bool
+	}{
+		{"directive first line", "-- migrate:no-transaction\nCREATE INDEX CONCURRENTLY i ON t (c);", true},
+		{"trailing space", "-- migrate:no-transaction   \nSELECT 1;", true},
+		{"no directive", "CREATE INDEX i ON t (c);", false},
+		{"directive not first", "CREATE TABLE t (c int);\n-- migrate:no-transaction\n", false},
+	}
+	for _, c := range cases {
+		if got := wantsNoTransaction(c.sql); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

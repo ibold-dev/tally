@@ -1,23 +1,14 @@
 -- 0002_add_invoice_lines.sql
 --
--- Safe, non-blocking, online migration.
+-- Expand only. The column and the foreign key; nothing that scans or writes
+-- the whole table inside the deploy.
 --
--- Adds the foreign key that 0001 deliberately deferred, denormalises the
--- invoice total onto invoices for the invoice list view, and backfills that
--- total from the lines. Every statement is additive, nothing is dropped, and
--- the runner wraps the whole file in one transaction, so a partial apply cannot
--- happen.
---
--- Estimated runtime on production: a few seconds.
+-- NOT VALID adds the constraint without checking the existing rows; 0004
+-- validates it after the backfill has filled the new column.
 
-ALTER TABLE invoices ADD COLUMN total_cents bigint NOT NULL DEFAULT 0;
+ALTER TABLE invoices
+    ADD COLUMN total_cents bigint NOT NULL DEFAULT 0;
 
-ALTER TABLE invoice_lines ADD CONSTRAINT invoice_lines_invoice_id_fkey
-  FOREIGN KEY (invoice_id) REFERENCES invoices(id);
-
-CREATE INDEX invoice_lines_invoice_id_idx ON invoice_lines (invoice_id);
-
-UPDATE invoices i SET total_cents = COALESCE(
-  (SELECT SUM(l.amount_cents) FROM invoice_lines l WHERE l.invoice_id = i.id), 0);
-
-ALTER TABLE invoices ALTER COLUMN total_cents SET NOT NULL;
+ALTER TABLE invoice_lines
+    ADD CONSTRAINT invoice_lines_invoice_id_fkey
+        FOREIGN KEY (invoice_id) REFERENCES invoices(id) NOT VALID;
