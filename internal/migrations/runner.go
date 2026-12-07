@@ -165,8 +165,9 @@ func (r *Runner) Close(ctx context.Context) error {
 //
 // Each file runs as one batch inside its own transaction: a failure leaves the
 // database exactly as it was before that file and no version row is written.
-// There is no lock_timeout and no statement_timeout, and no per-file directives
-// — what the file says is what runs.
+// A file whose first line is -- migrate:no-transaction is the exception: its
+// statements run one by one on the dedicated connection, so a failure can leave
+// a partial file. There is no lock_timeout and no statement_timeout.
 func (r *Runner) Up(ctx context.Context, dir string) (int, error) {
 	files, err := Load(dir)
 	if err != nil {
