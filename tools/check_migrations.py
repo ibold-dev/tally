@@ -8,13 +8,14 @@ patterns that do:
 
   * ALTER COLUMN ... TYPE       rewrites the table under ACCESS EXCLUSIVE
   * ADD COLUMN ... NOT NULL     fails outright on existing rows without DEFAULT
+  * SET NOT NULL                scans under ACCESS EXCLUSIVE
+  * ADD CONSTRAINT ... FOREIGN KEY without NOT VALID scans the table
+  * UPDATE in a migration       holds row locks for every row it touches
   * CREATE INDEX                without CONCURRENTLY blocks writes
   * DROP / TRUNCATE             removes data a rollback cannot restore
 
-It deliberately does not complain about SET NOT NULL, a foreign key added
-without NOT VALID, or a backfill UPDATE. Those are slow rather than fatal, and
-the fix is a review conversation (see docs/rfc/0002-invoice-lines.md) rather
-than a red build.
+A file that uses CONCURRENTLY must also opt out of the runner's per-file
+transaction on line 1 with -- migrate:no-transaction.
 
 Usage:
     python3 tools/check_migrations.py [dir-or-file ...]
@@ -221,21 +222,21 @@ def check_statement(statement: str) -> list[tuple[str, str]]:
                     "ADD COLUMN ... NOT NULL without DEFAULT fails on existing rows",
                 )
             )
-        if SET_NOT_NULL_RE.search(flat):
-            findings.append(
-                ("set-not-null", "SET NOT NULL scans under ACCESS EXCLUSIVE; add a validated CHECK first")
-            )
 
-        if ADD_FK_RE.search(flat) and not NOT_VALID_RE.search(flat):
-            findings.append(
-                ("fk-without-not-valid", "FOREIGN KEY without NOT VALID scans the table and blocks writes")
-            )
+    if SET_NOT_NULL_RE.search(flat):
+        findings.append(
+            ("set-not-null", "SET NOT NULL scans under ACCESS EXCLUSIVE; add a validated CHECK first")
+        )
 
-        if BACKFILL_RE.search(statement):
-            findings.append(
-                ("backfill-in-migration", "UPDATE in a migration holds locks; batch it in a job")
-            )
+    if ADD_FK_RE.search(flat) and not NOT_VALID_RE.search(flat):
+        findings.append(
+            ("fk-without-not-valid", "FOREIGN KEY without NOT VALID scans the table and blocks writes")
+        )
 
+    if BACKFILL_RE.search(statement):
+        findings.append(
+            ("backfill-in-migration", "UPDATE in a migration holds locks; batch it in a job")
+        )
 
     return findings
 
