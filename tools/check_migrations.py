@@ -8,13 +8,14 @@ patterns that do:
 
   * ALTER COLUMN ... TYPE       rewrites the table under ACCESS EXCLUSIVE
   * ADD COLUMN ... NOT NULL     fails outright on existing rows without DEFAULT
+  * SET NOT NULL                scans under ACCESS EXCLUSIVE
+  * ADD CONSTRAINT ... FOREIGN KEY without NOT VALID scans the table
+  * UPDATE in a migration       holds row locks for every row it touches
   * CREATE INDEX                without CONCURRENTLY blocks writes
   * DROP / TRUNCATE             removes data a rollback cannot restore
 
-It deliberately does not complain about SET NOT NULL, a foreign key added
-without NOT VALID, or a backfill UPDATE. Those are slow rather than fatal, and
-the fix is a review conversation (see docs/rfc/0002-invoice-lines.md) rather
-than a red build.
+A file that uses CONCURRENTLY must also opt out of the runner's per-file
+transaction on line 1 with -- migrate:no-transaction.
 
 Usage:
     python3 tools/check_migrations.py [dir-or-file ...]
@@ -31,11 +32,8 @@ from pathlib import Path
 # Findings that already exist on main, keyed by (filename, rule). They are
 # reported as warnings so this check can land without blocking every pull
 # request on a file nobody is touching. Remove an entry when the fix ships.
-KNOWN_VIOLATIONS: set[tuple[str, str]] = {
-    # 0002 was merged on Wednesday; this checker landed on Thursday. The index
-    # build is part of the RFC 0002 rework.
-    ("0002_add_invoice_lines.sql", "create-index-not-concurrent"),
-}
+KNOWN_VIOLATIONS: set[tuple[str, str]] = set()
+
 
 NAME_RE = re.compile(r"^\d{4}_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$")
 DOLLAR_QUOTE_RE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$")
@@ -51,6 +49,12 @@ DROP_RE = re.compile(
 ADD_RE = re.compile(r"\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?", re.I)
 NOT_NULL_RE = re.compile(r"\bNOT\s+NULL\b", re.I)
 DEFAULT_RE = re.compile(r"\bDEFAULT\b", re.I)
+SET_NOT_NULL_RE = re.compile(
+    r"\bALTER\s+TABLE\s+\S+\s+ALTER\s+COLUMN\s+\S+\s+SET\s+NOT\s+NULL\b", re.I)
+ADD_FK_RE = re.compile(r"\bADD\s+CONSTRAINT\s+\S+\s+FOREIGN\s+KEY\b", re.I)
+NOT_VALID_RE = re.compile(r"\bNOT\s+VALID\b", re.I)
+BACKFILL_RE = re.compile(r"^\s*UPDATE\b", re.I | re.M)
+
 
 
 def strip_comments(sql: str) -> str:
@@ -219,6 +223,21 @@ def check_statement(statement: str) -> list[tuple[str, str]]:
                 )
             )
 
+    if SET_NOT_NULL_RE.search(flat):
+        findings.append(
+            ("set-not-null", "SET NOT NULL scans under ACCESS EXCLUSIVE; add a validated CHECK first")
+        )
+
+    if ADD_FK_RE.search(flat) and not NOT_VALID_RE.search(flat):
+        findings.append(
+            ("fk-without-not-valid", "FOREIGN KEY without NOT VALID scans the table and blocks writes")
+        )
+
+    if BACKFILL_RE.search(statement):
+        findings.append(
+            ("backfill-in-migration", "UPDATE in a migration holds locks; batch it in a job")
+        )
+
     return findings
 
 
@@ -251,9 +270,17 @@ def main(argv: list[str]) -> int:
             errors += 1
             print(f"{path}:1: error: filename must be NNNN_lower_snake.sql")
             continue
+        raw = path.read_text(encoding="utf-8")
+        sql = strip_comments(raw)
 
-        sql = strip_comments(path.read_text(encoding="utf-8"))
+        if re.search(r"\bCONCURRENTLY\b", sql, re.I) \
+                and raw.splitlines()[0].strip() != "-- migrate:no-transaction":
+            errors += 1
+            print(f"{path}:1: error: concurrent index must opt out with "
+                  "-- migrate:no-transaction")
+
         for line, statement in split_statements(sql):
+
             for rule, message in check_statement(statement):
                 if (path.name, rule) in KNOWN_VIOLATIONS:
                     warnings += 1

@@ -27,6 +27,55 @@ const advisoryLockKey int64 = 73110001
 
 var migrationNameRE = regexp.MustCompile(`^(\d{4})_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$`)
 
+const noTransactionDirective = "-- migrate:no-transaction"
+
+// wantsNoTransaction reports whether the file opted out of the per-file
+// transaction. Only the first line counts.
+func wantsNoTransaction(sql string) bool {
+	line := sql
+	if i := strings.IndexByte(sql, '\n'); i >= 0 {
+		line = sql[:i]
+	}
+	return strings.TrimSpace(line) == noTransactionDirective
+}
+
+// splitStatements cuts a no-transaction file at semicolons so each statement
+// runs on its own. A multi-statement simple query is an implicit transaction,
+// and CREATE INDEX CONCURRENTLY cannot run inside one. Line comments are
+// skipped first, because a semicolon inside a comment is not a separator.
+func splitStatements(sql string) []string {
+	var out []string
+	var b strings.Builder
+	inComment := false
+	for i := 0; i < len(sql); i++ {
+		c := sql[i]
+		if inComment {
+			if c == '\n' {
+				inComment = false
+				b.WriteByte(c)
+			}
+			continue
+		}
+		if c == '-' && i+1 < len(sql) && sql[i+1] == '-' {
+			inComment = true
+			i++
+			continue
+		}
+		b.WriteByte(c)
+		if c == ';' {
+			stmt := strings.TrimSpace(b.String())
+			if stmt != "" {
+				out = append(out, stmt)
+			}
+			b.Reset()
+		}
+	}
+	if rest := strings.TrimSpace(b.String()); rest != "" {
+		out = append(out, rest)
+	}
+	return out
+}
+
 // Migration is one validated file on disk.
 type Migration struct {
 	Version  int
@@ -116,8 +165,9 @@ func (r *Runner) Close(ctx context.Context) error {
 //
 // Each file runs as one batch inside its own transaction: a failure leaves the
 // database exactly as it was before that file and no version row is written.
-// There is no lock_timeout and no statement_timeout, and no per-file directives
-// — what the file says is what runs.
+// A file whose first line is -- migrate:no-transaction is the exception: its
+// statements run one by one on the dedicated connection, so a failure can leave
+// a partial file. There is no lock_timeout and no statement_timeout.
 func (r *Runner) Up(ctx context.Context, dir string) (int, error) {
 	files, err := Load(dir)
 	if err != nil {
@@ -182,18 +232,32 @@ func (r *Runner) applied(ctx context.Context) (map[string]struct{}, error) {
 }
 
 func (r *Runner) apply(ctx context.Context, m Migration) error {
+	if wantsNoTransaction(m.SQL) {
+		for _, stmt := range splitStatements(m.SQL) {
+			if _, err := r.conn.Exec(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		if _, err := r.conn.Exec(ctx,
+			`INSERT INTO schema_migrations (version) VALUES ($1)`, m.VersionString()); err != nil {
+			return err
+		}
+		r.log.Info("migration applied outside a transaction",
+			"version", m.VersionString(), "file", m.Filename)
+		return nil
+	}
+
 	tx, err := r.conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// No arguments, so pgx sends this through the simple protocol and the whole
-	// file executes as one batch. Any statement error aborts the transaction.
 	if _, err := tx.Exec(ctx, m.SQL); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, m.VersionString()); err != nil {
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO schema_migrations (version) VALUES ($1)`, m.VersionString()); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
